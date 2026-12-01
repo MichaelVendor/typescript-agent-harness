@@ -382,7 +382,17 @@ export function Composer(props: {
               if (e.target.value) setHideSuggestion(true);
             }}
             onPaste={(e) => {
+              // Real pastes (screenshots, copied images) often expose the file only via
+              // clipboardData.items, with clipboardData.files empty — fall back to items.
               const files = [...e.clipboardData.files];
+              if (files.length === 0) {
+                for (const item of e.clipboardData.items) {
+                  if (item.kind === "file") {
+                    const f = item.getAsFile();
+                    if (f) files.push(f);
+                  }
+                }
+              }
               if (files.length === 0 || props.disabled || !allowAttachments) return;
               e.preventDefault();
               void uploadFiles(files);

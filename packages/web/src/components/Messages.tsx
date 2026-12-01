@@ -22,11 +22,7 @@ function fileLinks(onOpen: Open, onBrowse: Browse): Components {
       if (!file) {
         return <img src={src} alt={alt ?? ""} />;
       }
-      return (
-        <button type="button" className="reply-image" title={file} onClick={() => onOpen({ path: file })}>
-          <img src={fileRawURL({ path: file }, 0)} alt={alt ?? ""} />
-        </button>
-      );
+      return <ReplyImage file={file} alt={alt ?? undefined} onOpen={onOpen} />;
     },
     a({ node: _node, href, children, ...rest }) {
       const file = linkPath(href);
@@ -101,12 +97,20 @@ function CodeFence({ children }: { children: ReactNode }) {
   );
 }
 
-function ReplyImage({ file, onOpen }: { file: string; onOpen: Open }) {
+function ReplyImage({ file, alt, onOpen }: { file: string; alt?: string; onOpen: Open }) {
   const [failed, setFailed] = useState(false);
-  if (failed) return null;
   return (
-    <button type="button" className="reply-image" title={file} onClick={() => onOpen({ path: file })}>
-      <img src={fileRawURL({ path: file }, 0)} alt="" onError={() => setFailed(true)} />
+    <button
+      type="button"
+      className={`reply-image${failed ? " missing" : ""}`}
+      title={failed ? `${file}（未找到）` : file}
+      onClick={() => onOpen({ path: file })}
+    >
+      {failed ? (
+        <span className="reply-image-missing">🖼 {alt || file}（未找到）</span>
+      ) : (
+        <img src={fileRawURL({ path: file }, 0)} alt={alt ?? ""} onError={() => setFailed(true)} />
+      )}
     </button>
   );
 }

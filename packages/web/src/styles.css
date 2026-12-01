@@ -1276,6 +1276,15 @@ button.reply-image {
   max-height: 480px;
   border-radius: 8px;
 }
+.reply-image-missing {
+  display: inline-block;
+  margin: 8px 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .code-block {
   position: relative;
 }
