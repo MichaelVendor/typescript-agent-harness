@@ -140,6 +140,14 @@ function persistTelegramMirrorChatId(cwd: string, chatId: number): void {
   console.log(`[tah] telegram mirrorChatId → ${chatId} (saved for web ↔ TG)`);
 }
 
+/** Text block appended to a super-agent message so its worker can open the files. */
+function attachmentSuffix(paths: string[]): string {
+  if (paths.length === 0) return "";
+  // The composer already left "[Image #n]" / file-name markers in the message text;
+  // this just adds the absolute paths so the worker can read them.
+  return `\n\n[附件文件路径]\n${paths.map((p) => `- ${p}`).join("\n")}`;
+}
+
 export async function createSuperAgentChat(input: CreateSuperAgentChatInput): Promise<SuperAgentChat> {
   const persistDir = path.resolve(input.cwd, input.persistDir);
   const extras = input.extraAdapters ?? [];
@@ -331,11 +339,13 @@ export async function createSuperAgentChat(input: CreateSuperAgentChatInput): Pr
       open: () => host.open(),
       snapshot: () => host.snapshot(),
       saveAttachment: (file) => host.saveAttachment(file),
+      attachmentPaths: (ids) => host.attachmentPaths(ids),
       async send(text, attachmentIds = []) {
-        if (attachmentIds.length > 0) {
-          throw new Error("super-agent web chat does not support attachments yet");
-        }
-        return runTurn(text);
+        // The super-agent channel pipeline is text-only, so carry attachments as
+        // appended file paths the worker can read. Labels match the "[Image #n]"
+        // markers the composer leaves in `text`.
+        const withFiles = text + attachmentSuffix(host.attachmentPaths(attachmentIds));
+        return runTurn(withFiles);
       },
       sendQueued: (id) => host.sendQueued(id),
       removeQueued: (id) => host.removeQueued(id),

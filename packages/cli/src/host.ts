@@ -110,6 +110,8 @@ export type ChatHost = {
   removeQueued(id: string): void;
   /** Persist an uploaded file; used by `tah serve`. */
   saveAttachment(input: { name: string; mime: string; data: Buffer }): AttachmentRef;
+  /** Absolute paths of stored attachments, for hosts that carry attachments as text (super-agent). */
+  attachmentPaths(ids: string[]): string[];
   /** After `turn.end` with `finishReason: "max_steps"`: run the same turn with a fresh step budget. */
   continueTurn(): Promise<void>;
   /** Summarizes the conversation so far into one message the model sees instead; runs as a turn (cancel stops it). */
@@ -823,6 +825,9 @@ export async function createChatHost(
     snapshot: () => sessionEvent(true),
     saveAttachment(input) {
       return attachments.save(input);
+    },
+    attachmentPaths(ids) {
+      return attachments.getMany(ids).map((r) => r.path);
     },
     send: (text, attachmentIds = []) => submit(text, attachmentIds),
     sendQueued: (id) =>
