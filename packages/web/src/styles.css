@@ -19,7 +19,6 @@
   --hl-number: #0550ae;
   --hl-title: #8250df;
   --hl-attr: #953800;
-  --ui-zoom: 1.44;
   color-scheme: light dark;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
@@ -64,13 +63,11 @@ body,
   margin: 0;
 }
 
-/*
- * Zoom the app shell only — not `html`. Context menus portal to `document.body`;
- * if `html` is zoomed, fixed left/top from getBoundingClientRect drift (~zoom×).
- */
+html,
+body,
 #root {
-  /* Cursor window.zoomLevel: 2 → Math.pow(1.2, 2). */
-  zoom: var(--ui-zoom);
+  height: 100%;
+  margin: 0;
 }
 
 button {
