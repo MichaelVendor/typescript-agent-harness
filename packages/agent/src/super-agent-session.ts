@@ -1,6 +1,8 @@
 /**
  * Super-agent 的 Router/Worker 接到真 Session.run（仍不改 DefaultLoop）。
  */
+import { readFileSync } from "node:fs";
+import type { ContentPart } from "@typescript-agent-harness/llm";
 import type { Session, SessionService } from "./types.js";
 import type {
   RouterAction,
@@ -54,6 +56,52 @@ export function buildRouterPrompt(input: RouterDecideInput): string {
     "Rules: spawn_ticket when the user asks for implementation work;",
     "reply when a worker_report is done or when a short answer suffices.",
   ].join("\n");
+}
+
+/**
+ * Attachments reach the worker as absolute paths in the prompt text (channels are
+ * text-only). Turn any image paths into multimodal parts so the model actually sees
+ * the picture instead of a path string. Unreadable/non-image paths are skipped.
+ */
+const IMAGE_EXT: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+
+/** Per-image byte bounds and total cap for the text→parts scan. Images outside the
+ * bounds are skipped (kept as text): some gateways 502 on tiny PNGs, and multi-MB
+ * files bloat the request. */
+const MAX_IMAGE_BYTES = 400_000;
+const MIN_IMAGE_BYTES = 1024;
+const MAX_IMAGES = 3;
+
+export function imagePartsFromText(text: string): ContentPart[] {
+  const seen = new Set<string>();
+  const parts: ContentPart[] = [];
+  // Path chars only (no CJK), so a path glued to Chinese punctuation isn't swallowed.
+  for (const match of text.matchAll(/[A-Za-z0-9_./~-]+\.(?:png|jpe?g|webp|gif)\b/gi)) {
+    const file = match[0].replace(/[.,;:)\]]+$/, "");
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const ext = file.slice(file.lastIndexOf(".")).toLowerCase();
+    const mime = IMAGE_EXT[ext];
+    if (!mime) continue;
+    try {
+      const raw = readFileSync(file);
+      if (raw.byteLength > MAX_IMAGE_BYTES || raw.byteLength < MIN_IMAGE_BYTES) continue;
+      parts.push({
+        type: "image_url",
+        image_url: { url: `data:${mime};base64,${raw.toString("base64")}` },
+      });
+      if (parts.length >= MAX_IMAGES) break;
+    } catch {
+      // path is not a readable local file (e.g. a URL) — leave it as text
+    }
+  }
+  return parts;
 }
 
 export function parseRouterAction(text: string): RouterAction {
@@ -132,18 +180,47 @@ export function createSessionSuperAgentRunners(options: SessionSuperAgentRunners
 } {
   const fresh = options.freshSession !== false;
   let routerSession: Session | undefined;
+
+  /**
+   * Run the prompt, attaching any referenced images. Some gateways 502 on certain
+   * images (e.g. tiny RGBA PNGs), so on failure retry once text-only — a fresh
+   * session is used for the retry so the failed multimodal turn isn't replayed.
+   */
+  const runPrompt = async (
+    session: Session,
+    makeSession: () => Promise<Session>,
+    prompt: string,
+  ): Promise<string> => {
+    const images = imagePartsFromText(prompt);
+    if (images.length === 0) return (await session.run(prompt)).text;
+    try {
+      const r = await session.run({
+        text: prompt,
+        content: [{ type: "text", text: prompt }, ...images],
+      });
+      return r.text;
+    } catch {
+      const retry = await makeSession();
+      return (await retry.run(prompt)).text;
+    }
+  };
+
   return {
     async routerDecide(input) {
       const session = fresh
         ? await options.sessions.create()
         : (routerSession ??= await options.sessions.create());
-      const result = await session.run(buildRouterPrompt(input));
-      return parseRouterAction(result.text);
+      const prompt = buildRouterPrompt(input);
+      return parseRouterAction(
+        await runPrompt(session, () => options.sessions.create(), prompt),
+      );
     },
     async workerRun(input) {
       const session = await options.sessions.create();
-      const result = await session.run(buildWorkerPrompt(input));
-      return parseWorkerReport(result.text);
+      const prompt = buildWorkerPrompt(input);
+      return parseWorkerReport(
+        await runPrompt(session, () => options.sessions.create(), prompt),
+      );
     },
   };
 }

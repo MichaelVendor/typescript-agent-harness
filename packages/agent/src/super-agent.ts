@@ -299,12 +299,26 @@ export class SuperAgent {
   private async runRouterStep(event: SuperAgentEvent): Promise<{ phase: "router"; detail: unknown }> {
     this._status = "router";
     this.writeSnapshots();
-    const action = await this._routerDecide({
-      event,
-      tickets: this._tickets,
-      mandates: this._mandates,
-      replies: this._replies,
-    });
+    let action: RouterAction;
+    try {
+      action = await this._routerDecide({
+        event,
+        tickets: this._tickets,
+        mandates: this._mandates,
+        replies: this._replies,
+      });
+    } catch (err) {
+      // A failed router call (e.g. LLM 5xx) must not leave `_status` stuck on "router",
+      // or every later message is swallowed. Surface the error and drop the event.
+      const message = err instanceof Error ? err.message : String(err);
+      const text = `⚠️ Router 调用失败，请重发：${message.slice(0, 200)}`;
+      this._replies.push(text);
+      this.persistLine("replies.jsonl", { text, at: new Date().toISOString() });
+      this.record("router.error", { event, message });
+      this._status = this._inbox.length > 0 ? "router" : "idle";
+      this.writeSnapshots();
+      return { phase: "router", detail: { type: "reply", text } };
+    }
     this.record("router", { event, action });
 
     if (action.type === "reply") {
