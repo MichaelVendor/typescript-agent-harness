@@ -18,6 +18,7 @@ import {
 } from "@typescript-agent-harness/channels";
 import { loadChannelHostConfig } from "../channel-host/config.js";
 import { createChannelHostEngine, type ChannelHostEngine } from "../channel-host/runtime.js";
+import type { AttachmentMeta } from "../attachments/store.js";
 import type { ChatHost, HostEvent } from "../host.js";
 
 export type SuperAgentChat = {
@@ -263,18 +264,28 @@ export async function createSuperAgentChat(input: CreateSuperAgentChatInput): Pr
     };
     emitLive = emit;
 
-    const runTurn = async (text: string): Promise<void> => {
-      const display = text.trim();
-      if (!display) throw new Error("message is empty");
+    const runTurn = async (
+      display: string,
+      opts: { workerText?: string; attachments?: AttachmentMeta[] } = {},
+    ): Promise<void> => {
+      const uiText = display.trim();
+      const attachments = opts.attachments ?? [];
+      if (!uiText && attachments.length === 0) throw new Error("message is empty");
+      const workerText = (opts.workerText ?? uiText).trim() || uiText;
       cancelled = false;
       await uiLock;
-      emit({ type: "user", text: display });
-      await mirrorToIm("🖥️ ", display);
+      // UI gets clean text + attachment chips; the channel worker still needs absolute paths.
+      emit({
+        type: "user",
+        text: uiText,
+        ...(attachments.length ? { attachments } : {}),
+      });
+      await mirrorToIm("🖥️ ", workerText);
       const before = web.sent.length;
       web.push({
         source: "web",
         threadId: `web:session/${host.sessionId}`,
-        text: display,
+        text: workerText,
         isNewThread: true,
         replyTo: { kind: "web", id: String(++seq) },
       });
@@ -297,6 +308,12 @@ export async function createSuperAgentChat(input: CreateSuperAgentChatInput): Pr
       }
       emit({ type: "text", delta: outbound });
       await mirrorToIm("", outbound);
+      // Persist into the ChatHost session so sidebar preview / turns / reload history work.
+      try {
+        await host.recordTurn({ text: uiText, ...(attachments.length ? { attachments } : {}) }, outbound);
+      } catch (err) {
+        console.error("[super-agent] recordTurn failed:", err instanceof Error ? err.message : err);
+      }
       emit({
         type: "turn.end",
         state: "idle",
@@ -340,12 +357,19 @@ export async function createSuperAgentChat(input: CreateSuperAgentChatInput): Pr
       snapshot: () => host.snapshot(),
       saveAttachment: (file) => host.saveAttachment(file),
       attachmentPaths: (ids) => host.attachmentPaths(ids),
+      attachmentMetas: (ids) => host.attachmentMetas(ids),
+      recordTurn: (user, assistant) => host.recordTurn(user, assistant),
       async send(text, attachmentIds = []) {
         // The super-agent channel pipeline is text-only, so carry attachments as
         // appended file paths the worker can read. Labels match the "[Image #n]"
-        // markers the composer leaves in `text`.
-        const withFiles = text + attachmentSuffix(host.attachmentPaths(attachmentIds));
-        return runTurn(withFiles);
+        // markers the composer leaves in `text`. UI still gets real attachment chips.
+        const paths = host.attachmentPaths(attachmentIds);
+        const attachments = host.attachmentMetas(attachmentIds);
+        const display = text.trim();
+        return runTurn(display, {
+          workerText: display + attachmentSuffix(paths),
+          ...(attachments.length ? { attachments } : {}),
+        });
       },
       sendQueued: (id) => host.sendQueued(id),
       removeQueued: (id) => host.removeQueued(id),

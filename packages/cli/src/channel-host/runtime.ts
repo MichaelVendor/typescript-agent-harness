@@ -138,9 +138,12 @@ export async function createChannelHostEngine(
 
   const base = createSessionSuperAgentRunners({ sessions: runtime.get(SESSION) });
 
+  // Web chat waits ~2min for a reply; fail stuck workers sooner so the thread unlocks.
+  const WORKER_TIMEOUT_MS = 90_000;
   const sa = createSuperAgent({
     persistDir: input.persistDir,
     restore: true,
+    ticketTimeoutMs: WORKER_TIMEOUT_MS,
     defaultMandate: { scope: "channel-host", policyVersion: "p0" },
     async routerDecide(decideInput) {
       // Hint thread for stub / model via prompt prefix when event is user_message

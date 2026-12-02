@@ -153,6 +153,9 @@ function stubHost(sessionId = "s1"): ChatHost {
     saveAttachment: () => {
       throw new Error("no");
     },
+    attachmentPaths: () => [],
+    attachmentMetas: () => [],
+    async recordTurn() {},
     async send() {},
     async sendQueued() {},
     removeQueued() {},
@@ -217,6 +220,70 @@ test("super-agent bridge: web turn mirrors to IM peer", async () => {
     );
     assert.ok(events.some((e) => e.type === "user" && e.text === "hello from web"));
     assert.ok(events.some((e) => e.type === "turn.end"));
+  } finally {
+    await chat.stop();
+  }
+});
+
+test("super-agent send: UI gets attachment chips, worker gets path suffix", async () => {
+  const cwd = mkdtempSync(path.join(tmpdir(), "tah-sa-attach-"));
+  const im = createMockChannel({ name: "telegram" });
+  const chat = await createSuperAgentChat({
+    cwd,
+    persistDir: ".tah/super-agent",
+    mockLlm: true,
+    skipConfigChannels: true,
+    extraAdapters: [im],
+  });
+  try {
+    const base = stubHost("s-attach");
+    const abs = path.join(cwd, ".tah", "attachments", "objects", "deadbeef", "image.png");
+    const meta = {
+      id: "att1",
+      kind: "image" as const,
+      name: "image.png",
+      mime: "image/png",
+      bytes: 12,
+      sha256: "deadbeef",
+    };
+    const recorded: Array<{ text: string; assistant: string }> = [];
+    const host = chat.wrap({
+      ...base,
+      attachmentPaths: () => [abs],
+      attachmentMetas: () => [meta],
+      async recordTurn(user, assistant) {
+        recorded.push({ text: user.text, assistant });
+      },
+    });
+    const events: HostEvent[] = [];
+    host.on((e) => events.push(e));
+
+    im.push({
+      source: "telegram",
+      threadId: "tg:chat/2",
+      text: "hi",
+      isNewThread: true,
+      replyTo: { kind: "telegram", chatId: 2 },
+    });
+    for (let i = 0; i < 80; i += 1) {
+      if (im.sent.length > 0) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+
+    const before = im.sent.length;
+    const beforeEvents = events.length;
+    await host.send("[Image #1]", ["att1"]);
+    const user = events.slice(beforeEvents).find((e) => e.type === "user");
+    assert.ok(user && user.type === "user");
+    assert.equal(user.text, "[Image #1]");
+    assert.deepEqual(user.attachments, [meta]);
+    assert.ok(
+      im.sent.slice(before).some((s) => s.text.includes("[附件文件路径]") && s.text.includes(abs)),
+      `expected worker/IM path suffix, got ${im.sent.slice(before).map((s) => s.text).join(" | ")}`,
+    );
+    assert.equal(recorded.length, 1);
+    assert.equal(recorded[0]?.text, "[Image #1]");
+    assert.ok(recorded[0]?.assistant);
   } finally {
     await chat.stop();
   }

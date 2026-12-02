@@ -112,6 +112,13 @@ export type ChatHost = {
   saveAttachment(input: { name: string; mime: string; data: Buffer }): AttachmentRef;
   /** Absolute paths of stored attachments, for hosts that carry attachments as text (super-agent). */
   attachmentPaths(ids: string[]): string[];
+  /** Metadata for stored attachments (UI chips); same order / errors as `attachmentPaths`. */
+  attachmentMetas(ids: string[]): AttachmentMeta[];
+  /**
+   * Persist a finished user/assistant exchange without running the LLM.
+   * Super-agent uses this so sidebar preview / history survive reloads.
+   */
+  recordTurn(user: { text: string; attachments?: AttachmentMeta[] }, assistant: string): Promise<void>;
   /** After `turn.end` with `finishReason: "max_steps"`: run the same turn with a fresh step budget. */
   continueTurn(): Promise<void>;
   /** Summarizes the conversation so far into one message the model sees instead; runs as a turn (cancel stops it). */
@@ -828,6 +835,17 @@ export async function createChatHost(
     },
     attachmentPaths(ids) {
       return attachments.getMany(ids).map((r) => r.path);
+    },
+    attachmentMetas(ids) {
+      return attachments.getMany(ids).map(({ path: _path, ...meta }) => meta);
+    },
+    async recordTurn(user, assistant) {
+      const meta = user.attachments ?? [];
+      const content =
+        meta.length === 0
+          ? user.text
+          : `${user.text.trimEnd()}\n\n[tah-attachments]: ${JSON.stringify(meta)}`;
+      await session.noteTurn(content, assistant);
     },
     send: (text, attachmentIds = []) => submit(text, attachmentIds),
     sendQueued: (id) =>
