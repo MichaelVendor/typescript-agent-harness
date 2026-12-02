@@ -2,10 +2,50 @@
  * 把 AgentRoom 的 TurnRunner 接到真 Session.run（仍不改 DefaultLoop）。
  * 成员 persona + 可见 transcript 打进 prompt；模型需回 JSON TurnOutput。
  */
-import type { Session, SessionService } from "./types.js";
 import type { RoomMember, RoomMessage, TurnOutput, TurnRunner } from "./room.js";
+import type { Session, SessionService } from "./types.js";
 
 const KINDS = new Set(["chat", "delegate", "result", "status", "error"]);
+
+/** Escape literal control chars inside JSON strings (models often emit raw newlines). */
+function escapeJsonControlChars(raw: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (!inString) {
+      if (ch === '"') inString = true;
+      out += ch;
+      continue;
+    }
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      out += ch;
+      inString = false;
+      continue;
+    }
+    const code = ch.charCodeAt(0);
+    if (code < 0x20) {
+      if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
+      else if (ch === "\t") out += "\\t";
+      else out += `\\u${code.toString(16).padStart(4, "0")}`;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
 
 export function formatVisibleTranscript(visible: readonly RoomMessage[]): string {
   if (visible.length === 0) return "(empty)";
@@ -43,13 +83,20 @@ export function parseTurnOutput(text: string): TurnOutput {
   const fence = /^```(?:json)?\s*([\s\S]*?)```/m.exec(trimmed);
   const raw = (fence ? fence[1]! : trimmed).trim();
   let parsed: unknown;
+  const tryParse = (s: string): unknown => {
+    try {
+      return JSON.parse(s);
+    } catch {
+      return JSON.parse(escapeJsonControlChars(s));
+    }
+  };
   try {
-    parsed = JSON.parse(raw);
+    parsed = tryParse(raw);
   } catch {
     const start = raw.indexOf("{");
     const end = raw.lastIndexOf("}");
     if (start < 0 || end <= start) throw new Error(`TurnOutput 不是 JSON：${trimmed.slice(0, 160)}`);
-    parsed = JSON.parse(raw.slice(start, end + 1));
+    parsed = tryParse(raw.slice(start, end + 1));
   }
   if (typeof parsed !== "object" || parsed === null) throw new Error("TurnOutput 必须是对象");
   const row = parsed as Record<string, unknown>;

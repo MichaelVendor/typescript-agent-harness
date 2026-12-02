@@ -11,22 +11,77 @@ import type {
   WorkerRunInput,
 } from "./super-agent.js";
 
-function parseJsonObject(text: string): Record<string, unknown> {
-  const trimmed = text.trim();
-  const fence = /^```(?:json)?\s*([\s\S]*?)```/m.exec(trimmed);
-  const raw = (fence ? fence[1]! : trimmed).trim();
+/**
+ * Models often emit literal newlines/tabs inside JSON string values.
+ * Escape those control chars so JSON.parse can accept the payload.
+ */
+function escapeJsonControlChars(raw: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (!inString) {
+      if (ch === '"') inString = true;
+      out += ch;
+      continue;
+    }
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      out += ch;
+      inString = false;
+      continue;
+    }
+    const code = ch.charCodeAt(0);
+    if (code < 0x20) {
+      if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
+      else if (ch === "\t") out += "\\t";
+      else out += `\\u${code.toString(16).padStart(4, "0")}`;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function tryParseObject(raw: string): Record<string, unknown> | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed === "object" && parsed !== null) return parsed as Record<string, unknown>;
   } catch {
     /* fall through */
   }
+  try {
+    const parsed: unknown = JSON.parse(escapeJsonControlChars(raw));
+    if (typeof parsed === "object" && parsed !== null) return parsed as Record<string, unknown>;
+  } catch {
+    /* fall through */
+  }
+  return undefined;
+}
+
+function parseJsonObject(text: string): Record<string, unknown> {
+  const trimmed = text.trim();
+  const fence = /^```(?:json)?\s*([\s\S]*?)```/m.exec(trimmed);
+  const raw = (fence ? fence[1]! : trimmed).trim();
+  const direct = tryParseObject(raw);
+  if (direct) return direct;
   const start = raw.indexOf("{");
   const end = raw.lastIndexOf("}");
   if (start < 0 || end <= start) throw new Error(`不是 JSON：${trimmed.slice(0, 160)}`);
-  const parsed: unknown = JSON.parse(raw.slice(start, end + 1));
-  if (typeof parsed !== "object" || parsed === null) throw new Error("JSON 必须是对象");
-  return parsed as Record<string, unknown>;
+  const sliced = tryParseObject(raw.slice(start, end + 1));
+  if (sliced) return sliced;
+  throw new Error(`不是 JSON：${trimmed.slice(0, 160)}`);
 }
 
 export function buildRouterPrompt(input: RouterDecideInput): string {

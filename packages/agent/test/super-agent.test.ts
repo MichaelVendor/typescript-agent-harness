@@ -151,6 +151,13 @@ test("parseRouterAction / parseWorkerReport", () => {
   assert.equal(parseWorkerReport('```json\n{"text":"ok","done":true}\n```').done, true);
 });
 
+test("parseRouterAction tolerates literal newlines inside JSON strings", () => {
+  const raw = '{"type":"reply","text":"line1\nline2\tand more"}';
+  const action = parseRouterAction(raw);
+  assert.equal(action.type, "reply");
+  if (action.type === "reply") assert.equal(action.text, "line1\nline2\tand more");
+});
+
 test("persist 快照 + restore", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "sa-persist-"));
   const sa = createSuperAgent({
@@ -219,6 +226,36 @@ test("Watchdog：超时 running → failed", async () => {
 
   const out = await sa.step();
   assert.ok(out?.phase === "router" || out?.phase === "watchdog");
+});
+
+test("hung workerRun is aborted by ticketTimeoutMs", async () => {
+  const sa = createSuperAgent({
+    ticketTimeoutMs: 30,
+    defaultMandate: { scope: "demo", policyVersion: "s2" },
+    async routerDecide({ event }): Promise<RouterAction> {
+      if (event.kind === "user_message") return { type: "spawn_ticket", goal: event.text, threadId: "t1" };
+      if (event.kind === "worker_report") return { type: "reply", text: `ack:${event.text}` };
+      if (event.kind === "source_event") return { type: "reply", text: `got:${event.text}` };
+      return { type: "reply", text: "ok" };
+    },
+    async workerRun(): Promise<WorkerReport> {
+      await new Promise((r) => setTimeout(r, 500));
+      return { text: "late", done: true };
+    },
+  });
+  sa.ingest({ kind: "user_message", text: "hang" });
+  await sa.step(); // spawn
+  sa.ingest({ kind: "source_event", source: "web", threadId: "t1", text: "follow-up" });
+  const worker = await sa.step(); // times out
+  assert.equal(worker?.phase, "worker");
+  assert.equal(sa.tickets()[0]?.status, "failed");
+  assert.match(sa.tickets()[0]?.failReason ?? "", /worker timeout/);
+  // Follow-up was re-queued; router can still answer it after the failure report.
+  const failReply = await sa.step();
+  assert.equal(failReply?.phase, "router");
+  const follow = await sa.step();
+  assert.equal(follow?.phase, "router");
+  assert.match(sa.replies().join("\n"), /got:follow-up/);
 });
 
 test("Worker throw → ticket failed", async () => {

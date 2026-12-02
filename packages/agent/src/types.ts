@@ -58,6 +58,11 @@ export interface Session {
   /** Summarizes every turn so far into one message the model sees instead; full history is kept. `undefined`: nothing to compact. */
   compact(): Promise<Compaction | undefined>;
   cancel(): Promise<void>;
+  /**
+   * Append a finished user/assistant exchange without calling the LLM.
+   * Used by bridges (e.g. super-agent) that answer outside `run()`.
+   */
+  noteTurn(user: string, assistant: string): Promise<void>;
 }
 
 export type SessionService = {

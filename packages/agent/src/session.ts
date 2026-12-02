@@ -161,6 +161,17 @@ export class MemorySession implements Session {
     this.abort.abort();
   }
 
+  async noteTurn(user: string, assistant: string): Promise<void> {
+    if (this._state === "running") {
+      throw new Error(`session ${this.id} is already running`);
+    }
+    this._messages.push({ role: "user", content: user });
+    this.record("user.message", { content: user });
+    if (assistant) this._messages.push({ role: "assistant", content: assistant });
+    this._state = "idle";
+    await this.persist();
+  }
+
   /** Providers reject a request whose assistant tool_calls lack results (e.g. after cancel/crash mid-tool). */
   private closeInterrupted(): void {
     for (const call of pendingToolCalls(this._messages)) {

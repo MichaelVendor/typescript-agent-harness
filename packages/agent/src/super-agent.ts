@@ -371,7 +371,18 @@ export class SuperAgent {
 
     let report: WorkerReport;
     try {
-      report = await this._workerRun({ ticket, mandate, mailbox });
+      const run = this._workerRun({ ticket, mandate, mailbox });
+      const limit = this._ticketTimeoutMs;
+      // Watchdog alone cannot fire while we await a hung LLM call — race a hard timeout.
+      report =
+        limit && limit > 0
+          ? await Promise.race([
+              run,
+              new Promise<never>((_, reject) => {
+                setTimeout(() => reject(new Error(`worker timeout after ${limit}ms`)), limit);
+              }),
+            ])
+          : await run;
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       ticket.status = "failed";
@@ -379,6 +390,8 @@ export class SuperAgent {
       ticket.lastReport = reason;
       this.clearSubscriptionsForTicket(ticketId);
       delete this._activeTicketId;
+      // Re-queue follow-ups that were drained for this failed run so the router can still see them.
+      for (let i = mailbox.length - 1; i >= 0; i -= 1) this._inbox.unshift(mailbox[i]!);
       this._inbox.unshift({
         kind: "worker_report",
         ticketId,
