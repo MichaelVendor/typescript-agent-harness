@@ -6,10 +6,22 @@ import {
   fileQuery,
   linkPath,
   markdownImagePath,
+  parseAttachmentSuffix,
   relativeTo,
   replyImages,
   touchesFiles,
 } from "../src/preview-view.ts";
+
+test("parseAttachmentSuffix strips super-agent path block and keeps paths", () => {
+  const path = "/Users/me/.tah/attachments/objects/abc/image.png";
+  const raw = `[Image #1]\n\n[附件文件路径]\n- ${path}`;
+  assert.deepEqual(parseAttachmentSuffix(raw), { text: "[Image #1]", paths: [path] });
+  assert.deepEqual(parseAttachmentSuffix("[Image #1]"), { text: "[Image #1]", paths: [] });
+  assert.deepEqual(parseAttachmentSuffix(`[Image #1]\n\n[附件文件路径]\n${path}`), {
+    text: "[Image #1]",
+    paths: [path],
+  });
+});
 
 test("inline code that looks like a file path", () => {
   for (const [code, file] of [

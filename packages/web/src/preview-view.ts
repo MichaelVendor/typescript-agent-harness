@@ -26,6 +26,19 @@ export function markdownImagePath(src: string | undefined): string | null {
   return file;
 }
 
+/** Super-agent appends absolute paths for the worker; hide that block in the user bar. */
+const ATTACH_SUFFIX = /\n*\n\[附件文件路径\]\n([\s\S]*)$/u;
+
+export function parseAttachmentSuffix(text: string): { text: string; paths: string[] } {
+  const m = ATTACH_SUFFIX.exec(text);
+  if (!m) return { text, paths: [] };
+  const paths = (m[1] ?? "")
+    .split("\n")
+    .map((line) => line.replace(/^- /, "").trim())
+    .filter(Boolean);
+  return { text: text.slice(0, m.index).trimEnd(), paths };
+}
+
 /**
  * Bare image paths named in a reply (for the gallery under the Markdown).
  * Paths already written as `![…](path)` are omitted — those render inline via `img`.

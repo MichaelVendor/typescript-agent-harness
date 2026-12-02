@@ -4,7 +4,7 @@ import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import { fileRawURL } from "../api";
 import { opensInPanel } from "../browser-view";
-import { codePath, linkPath, markdownImagePath, replyImages, type FileTarget } from "../preview-view";
+import { codePath, linkPath, markdownImagePath, parseAttachmentSuffix, replyImages, type FileTarget } from "../preview-view";
 import type { Entry } from "../state";
 import { groupToolRuns } from "../tool-runs";
 import { CopyButton } from "./CopyButton";
@@ -147,8 +147,14 @@ const Row = memo(function Row({
   switch (entry.kind) {
     case "user": {
       const attachments = entry.attachments ?? [];
+      const parsed = parseAttachmentSuffix(entry.text);
       const images = attachments.filter((a) => a.kind === "image");
       const files = attachments.filter((a) => a.kind !== "image");
+      // Older super-agent turns only had path suffixes — render those when meta is missing.
+      const pathImages =
+        images.length === 0
+          ? parsed.paths.filter((p) => /\.(?:png|jpe?g|webp|gif|svg)$/i.test(p))
+          : [];
       // Claude Code TUI: inverse bar wraps user text; images sit outside that bar.
       return (
         <div className="user">
@@ -163,6 +169,21 @@ const Row = memo(function Row({
                   onClick={() => onOpen({ attachment: a.id, name: a.name })}
                 >
                   <img src={fileRawURL({ attachment: a.id }, 0)} alt="" loading="lazy" />
+                  <span className="image-chip-label">{`[Image #${i + 1}]`}</span>
+                </button>
+              ))}
+            </div>
+          ) : pathImages.length ? (
+            <div className="user-attach">
+              {pathImages.map((file, i) => (
+                <button
+                  type="button"
+                  key={file}
+                  className="image-chip sent"
+                  title={file}
+                  onClick={() => onOpen({ path: file })}
+                >
+                  <img src={fileRawURL({ path: file }, 0)} alt="" loading="lazy" />
                   <span className="image-chip-label">{`[Image #${i + 1}]`}</span>
                 </button>
               ))}
@@ -183,17 +204,19 @@ const Row = memo(function Row({
               ))}
             </div>
           ) : null}
-          {entry.text ? (
+          {parsed.text ? (
             <div className="user-bar">
               {entry.channel ? (
                 <span className="user-channel" title={entry.channel}>
                   <ChannelIcon channel={entry.channel} />
                 </span>
               ) : null}
-              <span className="user-bar-text">{entry.text}</span>
+              <span className="user-bar-text">{parsed.text}</span>
             </div>
           ) : null}
-          {!entry.text && attachments.length === 0 ? <div className="user-attach-fallback">(empty)</div> : null}
+          {!parsed.text && attachments.length === 0 && pathImages.length === 0 ? (
+            <div className="user-attach-fallback">(empty)</div>
+          ) : null}
         </div>
       );
     }
