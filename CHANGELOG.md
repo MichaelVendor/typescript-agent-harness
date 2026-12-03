@@ -2,9 +2,15 @@
 
 ## Unreleased
 
-### Docs
+## 1.7.6 — 2026-12-03
 
-SDK narrative focus: root README L1 (`init`), docs site top nav **Build / Embed / Hosts**, getting-started one-hour checklist, `tah init` generated README, npm package descriptions, and `examples/convention-agent` advanced-sample label. Spec: `docs/superpowers/specs/2026-11-24-sdk-narrative-focus-design.md`.
+**Super-agent 附件与读图：** 文本通道支持图片附件（`[附件文件路径]` → 多模态 `image_url`）；网页发送/展示缩略图芯片；会话预览按首条用户消息自动命名，不再卡在「New chat」。
+
+**稳定性：** Router JSON 容忍控制字符；卡住的 worker 90s 超时失败并回队；`defineTool` 可被 `tah serve` 动态加载。
+
+**Web UI：** 粘贴图片回退 `clipboardData.items`；失败图片占位；`#root` 恢复 `--ui-zoom: 1.4`（此前为修点击错位去掉 html zoom）。
+
+**Docs / SDK 叙事：** README、`docs/guide`、`docs/zh` 与 npm 描述对齐 Build / Embed / Hosts；`tah init` 写入 README 与一小时清单提示。Spec: `docs/superpowers/specs/2026-11-24-sdk-narrative-focus-design.md`。
 
 ## 1.7.5 — 2026-11-24
 

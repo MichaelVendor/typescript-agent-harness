@@ -1,6 +1,6 @@
 {
   "name": "@typescript-agent-harness/cli",
-  "version": "1.7.5",
+  "version": "1.7.6",
   "description": "tah — build agents by convention (AGENTS.md, tools/, skills/); TypeScript agent runtime CLI",
   "type": "module",
   "bin": {
